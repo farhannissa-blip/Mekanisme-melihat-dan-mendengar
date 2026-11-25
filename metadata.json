@@ -1,0 +1,6 @@
+{
+  "name": "Atlas 3D Indra Manusia: Pendengaran & Penglihatan",
+  "description": "Visualisasi 3D interaktif mekanisme pendengaran (telinga) dan mekanisme penglihatan (mata) manusia yang dimulai dari model wajah 3D dengan kontrol sentuh, putar, dan zoom.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
