@@ -95,6 +95,8 @@ export default function App() {
   const earPinRef = useRef<HTMLButtonElement | null>(null);
   const calloutPinRef = useRef<HTMLDivElement | null>(null);
 
+  const autoAdvanceTimeoutRef = useRef<number | null>(null);
+
   // Core Application State
   const [mode, setMode] = useState<AppMode>('wajah');
   const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
@@ -102,7 +104,8 @@ export default function App() {
   const [infoPanelOpen, setInfoPanelOpen] = useState<boolean>(() => !isMobileViewport());
   const [collapsed, setCollapsed] = useState<boolean>(() => isMobileViewport());
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
-  const [autoWalkthrough, setAutoWalkthrough] = useState<boolean>(false);
+  const [autoPlayScope, setAutoPlayScope] = useState<'none' | 'mata' | 'telinga' | 'semua'>('none');
+  const autoWalkthrough = autoPlayScope !== 'none';
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
@@ -150,13 +153,21 @@ export default function App() {
   const activeStep = steps[activeStepIndex] ?? null;
   const selectedOrgan = selectedOrganId ? ORGAN_DETAILS[selectedOrganId] ?? null : null;
 
+  const clearAutoAdvanceTimer = useCallback(() => {
+    if (autoAdvanceTimeoutRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimeoutRef.current);
+      autoAdvanceTimeoutRef.current = null;
+    }
+  }, []);
+
   // Mode switcher with smooth camera choreography and anatomical cutaway auto-adjust
   const handleSelectMode = useCallback((nextMode: AppMode) => {
     triggerHaptic('nav');
+    clearAutoAdvanceTimer();
     const mobile = isMobileViewport();
     setMode(nextMode);
     setActiveStepIndex(0);
-    setAutoWalkthrough(false);
+    setAutoPlayScope('none');
 
     if (nextMode === 'wajah') {
       setCutawayAmount(0);
@@ -268,7 +279,8 @@ export default function App() {
       if (isMobileViewport()) {
         setCollapsed(true);
       }
-      setAutoWalkthrough(false);
+      clearAutoAdvanceTimer();
+      setAutoPlayScope('none');
 
       if (mode !== 'perbandingan') {
         controllerRef.current?.flyToPreset(detail.camera);
@@ -283,14 +295,15 @@ export default function App() {
         }
       }
     },
-    [mode]
+    [mode, clearAutoAdvanceTimer]
   );
 
   const handleSelectStep = useCallback(
     (idx: number) => {
       triggerHaptic('step');
+      clearAutoAdvanceTimer();
       setActiveStepIndex(idx);
-      setAutoWalkthrough(false);
+      setAutoPlayScope('none');
       if (isMobileViewport()) {
         setCollapsed(true);
         setInfoPanelOpen(false);
@@ -308,86 +321,129 @@ export default function App() {
         narrationRef.current?.play(segId);
       }
     },
-    [mode]
+    [mode, clearAutoAdvanceTimer]
+  );
+
+  const handleStopAutoPlay = useCallback(() => {
+    triggerHaptic('tap');
+    clearAutoAdvanceTimer();
+    setAutoPlayScope('none');
+    narrationRef.current?.stop();
+  }, [clearAutoAdvanceTimer]);
+
+  const startEyeWalkthrough = useCallback(
+    (scope: 'mata' | 'semua') => {
+      triggerHaptic('step');
+      clearAutoAdvanceTimer();
+      setMode('cahaya');
+      setCutawayAmount(0.84);
+      setEyeCutaway(true);
+      setSelectedOrganId(null);
+      setActiveStepIndex(0);
+      setIsPlaying(true);
+      setAutoPlayScope(scope);
+      if (isMobileViewport()) {
+        setCollapsed(true);
+        setInfoPanelOpen(false);
+      }
+      setAudioEnabled(false);
+      toneEngineRef.current?.stop();
+      controllerRef.current?.flyToPreset(VISION_STEPS[0].camera);
+      if (autoNarrateRef.current) {
+        narrationRef.current?.play('eye-1');
+      }
+    },
+    [clearAutoAdvanceTimer]
+  );
+
+  const startEarWalkthrough = useCallback(
+    (scope: 'telinga' | 'semua' = 'telinga') => {
+      triggerHaptic('step');
+      clearAutoAdvanceTimer();
+      setMode('bunyi');
+      setCutawayAmount(0.86);
+      setEarCutaway(true);
+      setSelectedOrganId(null);
+      setActiveStepIndex(0);
+      setIsPlaying(true);
+      setAutoPlayScope(scope);
+      if (isMobileViewport()) {
+        setCollapsed(true);
+        setInfoPanelOpen(false);
+      }
+      controllerRef.current?.flyToPreset(HEARING_STEPS[0].camera);
+      if (autoNarrateRef.current) {
+        narrationRef.current?.play('ear-1');
+      }
+    },
+    [clearAutoAdvanceTimer]
   );
 
   const handleStartLightSimulation = useCallback(() => {
-    triggerHaptic('step');
-    setMode('cahaya');
-    setCutawayAmount(0.84);
-    setEyeCutaway(true);
-    setSelectedOrganId(null);
-    setActiveStepIndex(0);
-    setIsPlaying(true);
-    setAutoWalkthrough(true);
-    if (isMobileViewport()) {
-      setCollapsed(true);
-      setInfoPanelOpen(false);
+    if (autoPlayScope === 'mata') {
+      handleStopAutoPlay();
+      return;
     }
-    setAudioEnabled(false);
-    toneEngineRef.current?.stop();
-    controllerRef.current?.flyToPreset(VISION_STEPS[0].camera);
-    if (autoNarrateRef.current) {
-      narrationRef.current?.play('eye-1');
-    }
-  }, []);
+    startEyeWalkthrough('mata');
+  }, [autoPlayScope, handleStopAutoPlay, startEyeWalkthrough]);
 
   const handleStartSoundSimulation = useCallback(() => {
-    triggerHaptic('step');
-    setMode('bunyi');
-    setCutawayAmount(0.86);
-    setEarCutaway(true);
-    setSelectedOrganId(null);
-    setActiveStepIndex(0);
-    setIsPlaying(true);
-    setAutoWalkthrough(true);
-    if (isMobileViewport()) {
-      setCollapsed(true);
-      setInfoPanelOpen(false);
+    if (autoPlayScope === 'telinga') {
+      handleStopAutoPlay();
+      return;
     }
-    controllerRef.current?.flyToPreset(HEARING_STEPS[0].camera);
-    if (autoNarrateRef.current) {
-      narrationRef.current?.play('ear-1');
+    startEarWalkthrough('telinga');
+  }, [autoPlayScope, handleStopAutoPlay, startEarWalkthrough]);
+
+  const handleStartAllSimulations = useCallback(() => {
+    if (autoPlayScope === 'semua') {
+      handleStopAutoPlay();
+      return;
     }
-  }, []);
+    startEyeWalkthrough('semua');
+  }, [autoPlayScope, handleStopAutoPlay, startEyeWalkthrough]);
 
   const handleReplaySimulation = useCallback(() => {
     if (mode === 'cahaya') {
-      handleStartLightSimulation();
+      startEyeWalkthrough(autoPlayScope === 'semua' ? 'semua' : 'mata');
     } else if (mode === 'bunyi') {
-      handleStartSoundSimulation();
+      startEarWalkthrough('telinga');
     }
-  }, [mode, handleStartLightSimulation, handleStartSoundSimulation]);
+  }, [mode, autoPlayScope, startEyeWalkthrough, startEarWalkthrough]);
 
-  const handleJumpFromGlossary = useCallback((targetMode: 'cahaya' | 'bunyi', stepIdx: number) => {
-    triggerHaptic('nav');
-    setMode(targetMode);
-    setActiveStepIndex(stepIdx);
-    setSelectedOrganId(null);
-    setAutoWalkthrough(false);
-    if (isMobileViewport()) {
-      setCollapsed(true);
-      setInfoPanelOpen(false);
-    }
-    setCutawayAmount(targetMode === 'cahaya' ? 0.84 : 0.86);
-    setIsPlaying(true);
-    if (targetMode === 'cahaya') {
-      setEyeCutaway(true);
-      setAudioEnabled(false);
-      toneEngineRef.current?.stop();
-    } else {
-      setEarCutaway(true);
-    }
-    const list = targetMode === 'cahaya' ? VISION_STEPS : HEARING_STEPS;
-    const targetStep = list[stepIdx];
-    if (targetStep) {
-      controllerRef.current?.flyToPreset(targetStep.camera);
-    }
-    if (autoNarrateRef.current) {
-      const segId = targetMode === 'cahaya' ? `eye-${stepIdx + 1}` : `ear-${stepIdx + 1}`;
-      narrationRef.current?.play(segId);
-    }
-  }, []);
+  const handleJumpFromGlossary = useCallback(
+    (targetMode: 'cahaya' | 'bunyi', stepIdx: number) => {
+      triggerHaptic('nav');
+      clearAutoAdvanceTimer();
+      setMode(targetMode);
+      setActiveStepIndex(stepIdx);
+      setSelectedOrganId(null);
+      setAutoPlayScope('none');
+      if (isMobileViewport()) {
+        setCollapsed(true);
+        setInfoPanelOpen(false);
+      }
+      setCutawayAmount(targetMode === 'cahaya' ? 0.84 : 0.86);
+      setIsPlaying(true);
+      if (targetMode === 'cahaya') {
+        setEyeCutaway(true);
+        setAudioEnabled(false);
+        toneEngineRef.current?.stop();
+      } else {
+        setEarCutaway(true);
+      }
+      const list = targetMode === 'cahaya' ? VISION_STEPS : HEARING_STEPS;
+      const targetStep = list[stepIdx];
+      if (targetStep) {
+        controllerRef.current?.flyToPreset(targetStep.camera);
+      }
+      if (autoNarrateRef.current) {
+        const segId = targetMode === 'cahaya' ? `eye-${stepIdx + 1}` : `ear-${stepIdx + 1}`;
+        narrationRef.current?.play(segId);
+      }
+    },
+    [clearAutoAdvanceTimer]
+  );
 
   const handleJumpTo3D = useCallback(
     (targetMode: AppMode, stepIndex?: number, organId?: string) => {
@@ -428,36 +484,91 @@ export default function App() {
         handleSelectMode('wajah');
       } else if (menuId === 'laboratorium_mini') {
         triggerHaptic('nav');
+        clearAutoAdvanceTimer();
+        setAutoPlayScope('none');
         narrationRef.current?.stop();
         setMiniLabOpen(true);
       } else if (menuId === 'peta_konsep') {
         triggerHaptic('nav');
+        clearAutoAdvanceTimer();
+        setAutoPlayScope('none');
         narrationRef.current?.stop();
         setConceptMapOpen(true);
       } else if (menuId === 'kuis') {
         triggerHaptic('nav');
+        clearAutoAdvanceTimer();
+        setAutoPlayScope('none');
         narrationRef.current?.stop();
         setQuizOpen(true);
       }
     },
-    [handleSelectMode]
+    [handleSelectMode, clearAutoAdvanceTimer]
   );
 
   // Narration player & custom voice-over IndexedDB hydration
   const walkthroughStateRef = useRef({
-    autoWalkthrough,
+    autoPlayScope,
     isPlaying,
     mode,
     autoNarrate,
     activeStepIndex,
   });
   walkthroughStateRef.current = {
-    autoWalkthrough,
+    autoPlayScope,
     isPlaying,
     mode,
     autoNarrate,
     activeStepIndex,
   };
+
+  const advanceAutoWalkthroughStep = useCallback(() => {
+    const cur = walkthroughStateRef.current;
+    if (cur.autoPlayScope === 'none' || !cur.isPlaying) return;
+    if (cur.mode !== 'cahaya' && cur.mode !== 'bunyi') return;
+
+    const list = cur.mode === 'cahaya' ? VISION_STEPS : HEARING_STEPS;
+    const next = cur.activeStepIndex + 1;
+
+    if (next >= list.length) {
+      // If playing all explanations ("semua") and Vision just finished, continue automatically to Hearing!
+      if (cur.autoPlayScope === 'semua' && cur.mode === 'cahaya') {
+        setMode('bunyi');
+        setCutawayAmount(0.86);
+        setEarCutaway(true);
+        setSelectedOrganId(null);
+        setActiveStepIndex(0);
+        walkthroughStateRef.current = {
+          ...cur,
+          mode: 'bunyi',
+          activeStepIndex: 0,
+        };
+        controllerRef.current?.flyToPreset(HEARING_STEPS[0].camera);
+        if (cur.autoNarrate) {
+          narrationRef.current?.play('ear-1');
+        }
+        return;
+      }
+      setAutoPlayScope('none');
+      return;
+    }
+
+    const nextStep = list[next];
+    if (nextStep) {
+      if (cur.mode === 'bunyi' && nextStep.highlightKey === 'koklea') {
+        setCochleaCutaway(true);
+      }
+      controllerRef.current?.flyToPreset(nextStep.camera);
+    }
+    setActiveStepIndex(next);
+    walkthroughStateRef.current = {
+      ...cur,
+      activeStepIndex: next,
+    };
+    if (cur.autoNarrate) {
+      const nextSegId = cur.mode === 'cahaya' ? `eye-${next + 1}` : `ear-${next + 1}`;
+      narrationRef.current?.play(nextSegId);
+    }
+  }, []);
 
   useEffect(() => {
     const player = new NarrationPlayer({
@@ -467,25 +578,14 @@ export default function App() {
       },
       onPlaybackEnded: () => {
         const cur = walkthroughStateRef.current;
-        if (!cur.autoWalkthrough || !cur.isPlaying || !cur.autoNarrate) return;
+        if (cur.autoPlayScope === 'none' || !cur.isPlaying || !cur.autoNarrate) return;
         if (cur.mode !== 'cahaya' && cur.mode !== 'bunyi') return;
 
-        const list = cur.mode === 'cahaya' ? VISION_STEPS : HEARING_STEPS;
-        const next = cur.activeStepIndex + 1;
-        if (next >= list.length) {
-          setAutoWalkthrough(false);
-          return;
-        }
-        const nextStep = list[next];
-        if (nextStep) {
-          if (cur.mode === 'bunyi' && nextStep.highlightKey === 'koklea') {
-            setCochleaCutaway(true);
-          }
-          controllerRef.current?.flyToPreset(nextStep.camera);
-        }
-        setActiveStepIndex(next);
-        const nextSegId = cur.mode === 'cahaya' ? `eye-${next + 1}` : `ear-${next + 1}`;
-        narrationRef.current?.play(nextSegId);
+        clearAutoAdvanceTimer();
+        autoAdvanceTimeoutRef.current = window.setTimeout(() => {
+          autoAdvanceTimeoutRef.current = null;
+          advanceAutoWalkthroughStep();
+        }, 650);
       },
     });
     narrationRef.current = player;
@@ -493,22 +593,27 @@ export default function App() {
     listCustomVoiceOverMeta().then(setCustomVoiceOvers);
 
     return () => {
+      clearAutoAdvanceTimer();
       player.dispose();
       narrationRef.current = null;
     };
-  }, []);
+  }, [advanceAutoWalkthroughStep, clearAutoAdvanceTimer]);
 
   const handlePlaySegment = useCallback((segmentId: string) => {
     narrationRef.current?.play(segmentId);
   }, []);
 
   const handleStopNarration = useCallback(() => {
+    clearAutoAdvanceTimer();
+    setAutoPlayScope('none');
     narrationRef.current?.stop();
-  }, []);
+  }, [clearAutoAdvanceTimer]);
 
   const handleQuickNarrateCurrent = useCallback(() => {
     triggerHaptic('toggle');
     if (isSpeaking) {
+      clearAutoAdvanceTimer();
+      setAutoPlayScope('none');
       narrationRef.current?.stop();
       return;
     }
@@ -523,7 +628,7 @@ export default function App() {
     if (seg) {
       narrationRef.current?.play(seg.id);
     }
-  }, [isSpeaking, mode, activeStepIndex, selectedOrganId]);
+  }, [isSpeaking, mode, activeStepIndex, selectedOrganId, clearAutoAdvanceTimer]);
 
   const handleUploadVoiceOver = useCallback(async (segmentId: string, file: File) => {
     const meta = await saveCustomVoiceOver(segmentId, file);
@@ -551,32 +656,18 @@ export default function App() {
     [handleJumpFromGlossary, handleSelectMode]
   );
 
-  // Auto-advance walkthrough timer (used when autoNarrate is OFF; when ON, narration onPlaybackEnded drives advancing!)
+  // Auto-advance timer (runs when autoNarrate is OFF, or as safety fallback if audio/TTS is silent)
   useEffect(() => {
-    if (!autoWalkthrough || !isPlaying || autoNarrate) return;
+    if (!autoWalkthrough || !isPlaying) return;
+    if (autoNarrate && isSpeaking) return;
     if (mode !== 'cahaya' && mode !== 'bunyi') return;
 
-    const list = mode === 'cahaya' ? VISION_STEPS : HEARING_STEPS;
-    const timer = window.setInterval(() => {
-      setActiveStepIndex((prev) => {
-        const next = prev + 1;
-        if (next >= list.length) {
-          setAutoWalkthrough(false);
-          return prev;
-        }
-        const nextStep = list[next];
-        if (nextStep) {
-          if (mode === 'bunyi' && nextStep.highlightKey === 'koklea') {
-            setCochleaCutaway(true);
-          }
-          controllerRef.current?.flyToPreset(nextStep.camera);
-        }
-        return next;
-      });
+    const timer = window.setTimeout(() => {
+      advanceAutoWalkthroughStep();
     }, 5200);
 
-    return () => window.clearInterval(timer);
-  }, [autoWalkthrough, isPlaying, mode, autoNarrate]);
+    return () => window.clearTimeout(timer);
+  }, [autoWalkthrough, isPlaying, autoNarrate, isSpeaking, mode, activeStepIndex, advanceAutoWalkthroughStep]);
 
   // Refs for stable Three.js callbacks (zero WebGL teardown on state change)
   const selectModeRef = useRef(handleSelectMode);
@@ -775,7 +866,7 @@ export default function App() {
   };
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#0b111c]">
+    <main className="relative w-screen h-[100dvh] overflow-hidden bg-[#0b111c]">
       {/* Dedicated Isolated WebGL Canvas Mount Container */}
       <div
         ref={canvasMountRef}
@@ -1149,15 +1240,18 @@ export default function App() {
         onTogglePlay={() => {
           setIsPlaying((prev) => {
             if (prev) {
-              setAutoWalkthrough(false);
+              clearAutoAdvanceTimer();
+              setAutoPlayScope('none');
               narrationRef.current?.stop();
             }
             return !prev;
           });
         }}
-        autoWalkthrough={autoWalkthrough}
+        autoPlayScope={autoPlayScope}
+        onStartAllSimulations={handleStartAllSimulations}
         onStartLightSimulation={handleStartLightSimulation}
         onStartSoundSimulation={handleStartSoundSimulation}
+        onStopAutoPlay={handleStopAutoPlay}
         onReplaySimulation={handleReplaySimulation}
         cutawayAmount={cutawayAmount}
         onChangeCutaway={setCutawayAmount}
@@ -1188,10 +1282,10 @@ export default function App() {
         onToggleAudio={() => setAudioEnabled((prev) => !prev)}
       />
 
-      {/* Subtle Live Narration Caption Strip (Docked cleanly above bottom bar on mobile, top-left on desktop) */}
+      {/* Subtle Live Narration Caption Strip (Docked cleanly above round panel button on mobile, top-left on desktop) */}
       {isSpeaking && activeNarrationId && NARRATION_BY_ID[activeNarrationId] && (
         <div
-          className={`fixed bottom-[56px] inset-x-2.5 sm:bottom-auto sm:inset-x-auto sm:top-[106px] sm:left-4 z-20 sm:max-w-[440px] rounded-lg border border-emerald-400/50 bg-[#0f172a]/92 px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-xl ${
+          className={`fixed bottom-[136px] inset-x-2.5 sm:bottom-auto sm:inset-x-auto sm:top-[106px] sm:left-4 z-20 sm:max-w-[440px] rounded-lg border border-emerald-400/50 bg-[#0f172a]/92 px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-xl ${
             !collapsed || (infoPanelOpen && (selectedOrgan !== null || mode === 'perbandingan'))
               ? 'hidden md:block'
               : ''

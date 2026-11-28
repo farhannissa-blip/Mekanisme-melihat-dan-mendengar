@@ -13,7 +13,9 @@ import {
   Pause,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
+  Square,
   Sun,
   User,
   Volume2,
@@ -41,9 +43,11 @@ interface ControlDockProps {
   onToggleCollapse: () => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
-  autoWalkthrough: boolean;
+  autoPlayScope: 'none' | 'mata' | 'telinga' | 'semua';
+  onStartAllSimulations: () => void;
   onStartLightSimulation: () => void;
   onStartSoundSimulation: () => void;
+  onStopAutoPlay: () => void;
   onReplaySimulation: () => void;
   cutawayAmount: number;
   onChangeCutaway: (val: number) => void;
@@ -99,9 +103,11 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onToggleCollapse,
   isPlaying,
   onTogglePlay,
-  autoWalkthrough,
+  autoPlayScope,
+  onStartAllSimulations,
   onStartLightSimulation,
   onStartSoundSimulation,
+  onStopAutoPlay,
   onReplaySimulation,
   cutawayAmount,
   onChangeCutaway,
@@ -181,24 +187,58 @@ export const ControlDock: React.FC<ControlDockProps> = ({
 
   const isHeadView = mode === 'wajah' || mode === 'transparan' || mode === 'jelajah';
   const isSimulationMode = (mode === 'cahaya' || mode === 'bunyi') && activeStep !== null;
+  const isAutoPlaying = autoPlayScope !== 'none';
+
+  const isEarTheme = mode === 'bunyi' || mode === 'telinga';
 
   return (
     <div
-      className="fixed bottom-2.5 sm:bottom-3 left-1/2 z-20 w-[min(960px,95vw)] -translate-x-1/2 pointer-events-none flex flex-col items-center"
+      className="fixed bottom-5 sm:bottom-4 left-1/2 z-20 w-[min(960px,95vw)] -translate-x-1/2 pointer-events-none flex flex-col items-center"
       role="region"
       aria-label="Panel Kontrol Pembelajaran IPAS 3D"
     >
-      {/* Collapsed Compact Mini-Bar OR Expanded Hide Handle */}
+      {/* Collapsed State: Centered Blinking Round Control Panel Button (raised above bottom) + Compact Mini-Bar */}
       {collapsed ? (
-        <div
-          className={`pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border bg-[#0b1324]/95 px-1.5 py-1 sm:px-2 sm:py-1.5 shadow-xl max-w-full ${
-            mode === 'cahaya'
-              ? 'border-sky-400/50'
-              : mode === 'bunyi'
-                ? 'border-amber-400/50'
-                : 'border-slate-700/80'
-          }`}
-        >
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              onToggleCollapse();
+            }}
+            aria-expanded={false}
+            aria-label="Buka panel kontrol belajar"
+            title="Buka Panel Kontrol"
+            className="pointer-events-auto relative mb-3 h-12 w-12 rounded-full inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-sky-400 cursor-pointer group"
+          >
+            {/* Outer blinking ring */}
+            <span
+              aria-hidden="true"
+              className={`absolute inset-0 rounded-full animate-ping opacity-65 ${
+                isEarTheme ? 'bg-amber-400' : 'bg-sky-400'
+              }`}
+            />
+            {/* Solid glowing circular icon button with gentle blink */}
+            <span
+              className={`relative h-12 w-12 rounded-full inline-flex items-center justify-center border-2 transition-transform group-hover:scale-105 group-active:scale-95 animate-pulse ${
+                isEarTheme
+                  ? 'bg-amber-400 border-amber-100 text-slate-950 shadow-[0_0_22px_rgba(251,191,36,0.75)]'
+                  : 'bg-sky-500 border-sky-100 text-slate-950 shadow-[0_0_22px_rgba(56,189,248,0.75)]'
+              }`}
+            >
+              <SlidersHorizontal className="h-5 w-5 stroke-[2.4]" />
+            </span>
+          </button>
+
+          <div
+            className={`pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border bg-[#0b1324]/95 px-1.5 py-1 sm:px-2 sm:py-1.5 shadow-xl max-w-full overflow-x-auto ${
+              mode === 'cahaya'
+                ? 'border-sky-400/50'
+                : mode === 'bunyi'
+                  ? 'border-amber-400/50'
+                  : 'border-slate-700/80'
+            }`}
+          >
           {isSimulationMode && activeStep ? (
             <>
               <button
@@ -211,7 +251,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               </button>
 
               <div
-                className={`px-1.5 text-[11px] sm:text-xs font-bold truncate max-w-[135px] sm:max-w-[260px] ${
+                className={`px-1 text-[11px] sm:text-xs font-bold truncate max-w-[115px] sm:max-w-[240px] ${
                   mode === 'cahaya' ? 'text-sky-200' : 'text-amber-200'
                 }`}
                 title={`Tahap ${activeStep.index}/${steps.length}: ${activeStep.title}`}
@@ -228,45 +268,80 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('toggle');
-                  onTogglePlay();
-                }}
-                aria-label={isPlaying ? 'Jeda simulasi' : 'Putar simulasi'}
-                className={`h-7 w-7 inline-flex items-center justify-center rounded-lg border shrink-0 cursor-pointer ${
-                  isPlaying
-                    ? 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : mode === 'cahaya'
-                      ? 'border-sky-400 bg-sky-500 text-slate-950'
-                      : 'border-amber-300 bg-amber-400 text-slate-950'
-                }`}
-              >
-                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              </button>
+              {isAutoPlaying ? (
+                <button
+                  type="button"
+                  onClick={onStopAutoPlay}
+                  aria-label="Hentikan putar otomatis"
+                  className="h-7 inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2 text-[11px] font-bold text-slate-950 hover:bg-emerald-300 shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current shrink-0" />
+                  <span className="sm:hidden">Stop</span>
+                  <span className="hidden sm:inline">
+                    {autoPlayScope === 'semua'
+                      ? 'Stop Otomatis Semua'
+                      : autoPlayScope === 'mata'
+                        ? 'Stop Otomatis Mata'
+                        : 'Stop Otomatis Telinga'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={mode === 'cahaya' ? onStartLightSimulation : onStartSoundSimulation}
+                  aria-label={
+                    mode === 'cahaya'
+                      ? 'Putar otomatis penjelasan mata'
+                      : 'Putar otomatis penjelasan telinga'
+                  }
+                  className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-[11px] font-bold text-slate-950 shrink-0 whitespace-nowrap cursor-pointer ${
+                    mode === 'cahaya'
+                      ? 'bg-sky-500 hover:bg-sky-400'
+                      : 'bg-amber-400 hover:bg-amber-300'
+                  }`}
+                >
+                  <Play className="h-3 w-3 fill-current shrink-0" />
+                  <span>Otomatis</span>
+                </button>
+              )}
             </>
           ) : (
-            isHeadView && (
-              <div className="inline-flex sm:hidden items-center gap-1">
-                <button
-                  type="button"
-                  onClick={onStartLightSimulation}
-                  className="h-7 inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2 text-[11px] font-bold text-slate-950 whitespace-nowrap cursor-pointer"
-                >
-                  <Eye className="h-3.5 w-3.5 shrink-0" />
-                  <span>Cahaya</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onStartSoundSimulation}
-                  className="h-7 inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2 text-[11px] font-bold text-slate-950 whitespace-nowrap cursor-pointer"
-                >
-                  <Ear className="h-3.5 w-3.5 shrink-0" />
-                  <span>Bunyi</span>
-                </button>
-              </div>
-            )
+            <div className="inline-flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onStartAllSimulations}
+                title="Putar otomatis penjelasan mata lalu dilanjutkan penjelasan telinga"
+                className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                  autoPlayScope === 'semua'
+                    ? 'bg-emerald-300 text-slate-950'
+                    : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                }`}
+              >
+                <Play className="h-3 w-3 fill-current shrink-0" />
+                <span className="sm:hidden">Semua</span>
+                <span className="hidden sm:inline">Putar Otomatis Semua</span>
+              </button>
+              <button
+                type="button"
+                onClick={onStartLightSimulation}
+                title="Putar otomatis seluruh 6 tahap penjelasan mata"
+                className="h-7 inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2 sm:px-2.5 text-[11px] font-bold text-slate-950 hover:bg-sky-400 whitespace-nowrap cursor-pointer"
+              >
+                <Eye className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">Mata</span>
+                <span className="hidden sm:inline">Otomatis Mata</span>
+              </button>
+              <button
+                type="button"
+                onClick={onStartSoundSimulation}
+                title="Putar otomatis seluruh 7 tahap penjelasan telinga"
+                className="h-7 inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2 sm:px-2.5 text-[11px] font-bold text-slate-950 hover:bg-amber-300 whitespace-nowrap cursor-pointer"
+              >
+                <Ear className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden">Telinga</span>
+                <span className="hidden sm:inline">Otomatis Telinga</span>
+              </button>
+            </div>
           )}
 
           <button
@@ -276,13 +351,14 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               onToggleCollapse();
             }}
             aria-expanded={false}
-            className="h-7 inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 text-[11px] sm:text-xs font-semibold text-slate-100 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-7 inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-slate-100 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ChevronUp className="h-3.5 w-3.5 text-sky-400 shrink-0" />
             <span className="sm:hidden">Panel</span>
-            <span className="hidden sm:inline">Tampilkan Panel Belajar</span>
+            <span className="hidden sm:inline">Panel Belajar</span>
           </button>
-        </div>
+          </div>
+        </>
       ) : (
         <button
           type="button"
@@ -361,22 +437,42 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={onStartAllSimulations}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      autoPlayScope === 'semua'
+                        ? 'bg-emerald-300 text-slate-950'
+                        : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                    }`}
+                  >
+                    {autoPlayScope === 'semua' ? (
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
+                    <span>
+                      {autoPlayScope === 'semua'
+                        ? 'Hentikan Otomatis Semua'
+                        : 'Putar Otomatis Semua'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={onStartLightSimulation}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Eye className="h-4 w-4" />
-                    <span>BELAJAR CARA KITA MELIHAT</span>
+                    <span>Putar Otomatis Mata</span>
                   </button>
                   <button
                     type="button"
                     onClick={onStartSoundSimulation}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Ear className="h-4 w-4" />
-                    <span>BELAJAR CARA KITA MENDENGAR</span>
+                    <span>Putar Otomatis Telinga</span>
                   </button>
                 </div>
               </div>
@@ -498,14 +594,24 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onStartLightSimulation}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>BELAJAR CARA KITA MELIHAT</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onStartLightSimulation}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Putar Otomatis Mata</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onStartAllSimulations}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-300 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Putar Otomatis Semua</span>
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -617,14 +723,24 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onStartSoundSimulation}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>BELAJAR CARA KITA MENDENGAR</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onStartSoundSimulation}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Putar Otomatis Telinga</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onStartAllSimulations}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-300 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Putar Otomatis Semua</span>
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -682,14 +798,39 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                     type="button"
                     onClick={onStartLightSimulation}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                      autoWalkthrough
+                      autoPlayScope === 'mata'
                         ? 'bg-sky-300 text-slate-950'
                         : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
                     }`}
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    {autoPlayScope === 'mata' ? (
+                      <Square className="h-3 w-3 fill-current" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
                     <span>
-                      {autoWalkthrough ? 'Simulasi Berjalan...' : 'BELAJAR CARA KITA MELIHAT'}
+                      {autoPlayScope === 'mata'
+                        ? 'Hentikan Otomatis Mata'
+                        : 'Putar Otomatis Mata'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onStartAllSimulations}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      autoPlayScope === 'semua'
+                        ? 'bg-emerald-300 text-slate-950'
+                        : 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    {autoPlayScope === 'semua' ? (
+                      <Square className="h-3 w-3 fill-current" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {autoPlayScope === 'semua' ? 'Stop Semua' : 'Otomatis Semua'}
                     </span>
                   </button>
 
@@ -958,14 +1099,39 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                     type="button"
                     onClick={onStartSoundSimulation}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                      autoWalkthrough
+                      autoPlayScope === 'telinga'
                         ? 'bg-amber-300 text-slate-950'
                         : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                     }`}
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    {autoPlayScope === 'telinga' ? (
+                      <Square className="h-3 w-3 fill-current" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
                     <span>
-                      {autoWalkthrough ? 'Simulasi Berjalan...' : 'BELAJAR CARA KITA MENDENGAR'}
+                      {autoPlayScope === 'telinga'
+                        ? 'Hentikan Otomatis Telinga'
+                        : 'Putar Otomatis Telinga'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onStartAllSimulations}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      autoPlayScope === 'semua'
+                        ? 'bg-emerald-300 text-slate-950'
+                        : 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    {autoPlayScope === 'semua' ? (
+                      <Square className="h-3 w-3 fill-current" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {autoPlayScope === 'semua' ? 'Stop Semua' : 'Otomatis Semua'}
                     </span>
                   </button>
 

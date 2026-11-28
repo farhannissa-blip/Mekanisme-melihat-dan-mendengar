@@ -212,7 +212,7 @@ export const OrganInfoPanel: React.FC<OrganInfoPanelProps> = ({
             ? 'Referensi Teknis Mekanisme Mata'
             : 'Referensi Teknis Mekanisme Telinga'
         }
-        className="fixed bottom-14 inset-x-2.5 max-h-[38vh] md:bottom-auto md:inset-x-auto md:top-[108px] md:right-4 z-20 md:w-[340px] md:max-h-[calc(100vh-290px)] flex flex-col rounded-xl border border-slate-700/80 bg-[#0f172a]/95 shadow-2xl overflow-hidden"
+        className="fixed bottom-[68px] inset-x-2.5 max-h-[38vh] md:bottom-auto md:inset-x-auto md:top-[108px] md:right-4 z-30 md:z-20 md:w-[340px] md:max-h-[calc(100vh-290px)] flex flex-col rounded-xl border border-slate-700/80 bg-[#0f172a]/95 shadow-2xl overflow-hidden"
       >
         <div className="flex items-start justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800">
           <div>
@@ -275,7 +275,7 @@ export const OrganInfoPanel: React.FC<OrganInfoPanelProps> = ({
   return (
     <aside
       aria-label={showComparison ? 'Perbandingan Mata dan Telinga' : 'Penjelasan Organ Anatomi'}
-      className="fixed bottom-14 inset-x-2.5 max-h-[38vh] md:bottom-auto md:inset-x-auto md:top-[108px] md:right-4 z-20 md:w-[340px] md:max-h-[calc(100vh-290px)] flex flex-col rounded-xl border border-slate-700/80 bg-[#0f172a]/95 shadow-2xl overflow-hidden"
+      className="fixed bottom-[68px] inset-x-2.5 max-h-[38vh] md:bottom-auto md:inset-x-auto md:top-[108px] md:right-4 z-30 md:z-20 md:w-[340px] md:max-h-[calc(100vh-290px)] flex flex-col rounded-xl border border-slate-700/80 bg-[#0f172a]/95 shadow-2xl overflow-hidden"
     >
       {showComparison ? (
         <>
