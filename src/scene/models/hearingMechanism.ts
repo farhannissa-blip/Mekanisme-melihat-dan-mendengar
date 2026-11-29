@@ -72,8 +72,10 @@ export function buildHearingMechanism(textures: ProceduralTextures): HearingMech
   const pinnaMat = new THREE.MeshPhongMaterial({
     color: '#ffffff',
     map: textures.skinTone,
-    specular: '#5a4336',
-    shininess: 22,
+    bumpMap: textures.skinBump,
+    bumpScale: 0.0045,
+    specular: '#3d271c',
+    shininess: 11,
     emissive: '#000000',
     transparent: true,
     opacity: 1.0,

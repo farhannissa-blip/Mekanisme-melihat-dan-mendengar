@@ -1,69 +1,19 @@
 import * as THREE from 'three';
+import {
+  EYE_EFFECTIVE_RADIUS,
+  EYE_SOCKET_X,
+  EYE_SOCKET_Y,
+  EYE_SOCKET_Z,
+  evaluateHeadNormal,
+  evaluateHeadUV,
+  solveFrontFaceDirection,
+} from './faceSurface';
+
+export { EYE_EFFECTIVE_RADIUS, EYE_SOCKET_X, EYE_SOCKET_Y, EYE_SOCKET_Z };
 
 export interface SculptedEyelidsBundle {
   group: THREE.Group;
   materials: THREE.Material[];
-}
-
-export const EYE_SOCKET_X = 0.33;
-export const EYE_SOCKET_Y = 1.66;
-export const EYE_SOCKET_Z = 0.7;
-export const EYE_EFFECTIVE_RADIUS = 0.146;
-
-/**
- * Exact face surface Z evaluator matching craniumGeo in humanHeadModel.ts around the orbital zone.
- * Allows the outer perimeter of the 360° periorbital eyelid ring to fuse flush into facial skin
- * with zero gap, zero floating shelf, and zero exposed sclera from any 360° camera angle.
- */
-function evaluateCraniumFaceZ(worldX: number, worldY: number): number {
-  const nx = THREE.MathUtils.clamp(worldX / 0.8234, -0.95, 0.95);
-  const ny = THREE.MathUtils.clamp((worldY - 1.62) / 1.0718, -0.95, 0.95);
-  const nz = Math.sqrt(Math.max(0.02, 1.0 - nx * nx - ny * ny));
-
-  let z = nz * 0.943;
-
-  // Forehead smooth lift
-  if (ny > 0.25 && nz > 0.2) {
-    const foreheadSmooth =
-      Math.exp(-Math.pow((ny - 0.46) / 0.24, 2)) * Math.exp(-Math.pow(nx / 0.52, 2));
-    z += foreheadSmooth * 0.025;
-  }
-
-  if (nz > 0.3) {
-    // Supraorbital brow arch
-    const brow =
-      Math.exp(-Math.pow((ny - 0.24) / 0.085, 2)) *
-      Math.exp(-Math.pow(nx / 0.56, 2)) *
-      THREE.MathUtils.clamp((nz - 0.38) * 1.65, 0, 1);
-    z += brow * 0.058;
-
-    // Gentle sculpted orbital contour matching craniumGeo in humanHeadModel.ts
-    const rightSocket =
-      Math.exp(-Math.pow((nx - 0.4) / 0.155, 2)) *
-      Math.exp(-Math.pow((ny - 0.037) / 0.115, 2));
-    const leftSocket =
-      Math.exp(-Math.pow((nx + 0.4) / 0.155, 2)) *
-      Math.exp(-Math.pow((ny - 0.037) / 0.115, 2));
-    z -= (rightSocket + leftSocket) * 0.12;
-
-    // Sculpted nasal bridge
-    const nasalRidge =
-      Math.exp(-Math.pow(nx / 0.085, 2)) *
-      Math.exp(-Math.pow((ny + 0.05) / 0.16, 2)) *
-      THREE.MathUtils.clamp((nz - 0.62) * 2.8, 0, 1);
-    z += nasalRidge * 0.095;
-
-    // Zygomatic cheekbones
-    const rightCheek =
-      Math.exp(-Math.pow((nx - 0.45) / 0.21, 2)) *
-      Math.exp(-Math.pow((ny + 0.11) / 0.15, 2));
-    const leftCheek =
-      Math.exp(-Math.pow((nx + 0.45) / 0.21, 2)) *
-      Math.exp(-Math.pow((ny + 0.11) / 0.15, 2));
-    z += (rightCheek + leftCheek) * 0.072;
-  }
-
-  return z;
 }
 
 /**
@@ -78,32 +28,34 @@ function evaluateAperturePoint(alpha: number): { dx: number; dy: number } {
   const cosA = Math.cos(alpha);
   const sinA = Math.sin(alpha);
 
-  // Natural alert human eye opening clearly displaying the iris, pupil, and clean sclera corners
-  const halfW = 0.112;
+  // Natural friendly child eye opening clearly displaying dark-brown iris, pupil & clean sclera
+  const halfW = 0.109;
   const dx = cosA * halfW;
 
   // Natural subtle upward outer canthal tilt (inner corner slightly lower, outer slightly higher)
-  const tiltY = 0.0065 * cosA - 0.002;
+  const tiltY = 0.0055 * cosA - 0.0015;
 
-  // Upper arch peaks slightly medial; lower cradle fuller slightly lateral
-  const upperH = 0.068 * (1.0 - 0.075 * cosA);
-  const lowerH = 0.062 * (1.0 + 0.065 * cosA);
+  // Youthful balanced upper arch & soft rounded lower eyelid cradle
+  const upperH = 0.068 * (1.0 - 0.07 * cosA);
+  const lowerH = 0.061 * (1.0 + 0.06 * cosA);
   const h = sinA >= 0 ? upperH : lowerH;
 
-  // Exponent 0.88 creates softly rounded natural corners (never harsh geometric triangles)
-  const dy = tiltY + Math.sign(sinA) * Math.pow(Math.abs(sinA), 0.88) * h;
+  // Exponent 0.87 creates softly rounded natural corners (never sharp triangles)
+  const dy = tiltY + Math.sign(sinA) * Math.pow(Math.abs(sinA), 0.87) * h;
 
   return { dx, dy };
 }
 
 /**
- * Builds ONE single continuous, watertight 360° periorbital eyelid ring (upper lid, lower lid,
- * medial canthus, and lateral canthus welded smoothly with zero seams, zero holes, and zero
- * exposed white sclera above/below/outside the eyelids).
+ * Builds ONE continuous, watertight 360° periorbital eyelid hood that melts invisibly
+ * into the unified face mesh:
+ * - Outer perimeter lands tangent-flush on exact faceSurface geometry (zero step, zero plunge)
+ * - Outer vertex UVs match exact faceSurface spherical UVs (1:1 pixel match with faceColor/faceBump)
+ * - Outer vertex normals blend smoothly into exact analytical faceSurface normals (zero patch border!)
  */
 function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
-  const uSegs = 56;
-  const vSegs = 14;
+  const uSegs = 64;
+  const vSegs = 18;
 
   const cx = side * EYE_SOCKET_X;
   const cy = EYE_SOCKET_Y;
@@ -114,8 +66,12 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
   const uvs: number[] = [];
   const indices: number[] = [];
 
+  // Store exact face surface normal & blend factor for every vertex so outer edge has ZERO shading seam
+  const targetFaceNormals: Array<{ nx: number; ny: number; nz: number; blend: number }> = [];
+  const tmpFaceNorm = new THREE.Vector3();
+
   for (let iv = 0; iv <= vSegs; iv++) {
-    const v = iv / vSegs; // 0 = inner eyeball contact edge -> 0.14 = lid margin -> 1.0 = face skin fusion
+    const v = iv / vSegs; // 0 = inner eyeball contact edge -> 0.14 = lid margin -> 1.0 = tangent face fusion
 
     for (let iu = 0; iu <= uSegs; iu++) {
       const u = iu / uSegs;
@@ -124,22 +80,23 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
       const sinA = Math.sin(alpha);
       const upperWeight = Math.max(0, sinA);
       const lowerWeight = Math.max(0, -sinA);
-      const midLidWeight = Math.abs(sinA); // 1 at top/bottom center, 0 at inner/outer corners
+      const midLidWeight = Math.abs(sinA);
 
       const inner = evaluateAperturePoint(alpha);
 
-      // Outer 360° periorbital boundary generously covering the entire carved socket rim & eyeball
-      const rxOuter = cosA >= 0 ? 0.188 : 0.172;
-      const ryOuter = sinA >= 0 ? 0.174 : 0.166;
+      // Generous organic periorbital perimeter spanning smoothly across socket rim
+      const rxOuter = cosA >= 0 ? 0.188 : 0.17;
+      const ryOuter = sinA >= 0 ? 0.168 : 0.162;
       const dxOuter = cosA * rxOuter;
-      const dyOuter = sinA * ryOuter + (sinA >= 0 ? 0.008 : -0.004);
+      const dyOuter = sinA * ryOuter + (sinA >= 0 ? 0.006 : -0.004);
 
       let dx: number;
       let dy: number;
       let z: number;
+      let normBlend = 0;
 
       if (v < 0.14) {
-        // Inner palpebral lip wrapping tightly onto the eyeball surface (zero gap from any angle!)
+        // Inner palpebral lip hugging eyeball surface tightly (zero gap from any 360° angle)
         const tLip = v / 0.14;
         const inset = THREE.MathUtils.lerp(0.93, 1.0, tLip);
         dx = inner.dx * inset;
@@ -147,13 +104,11 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
 
         const r2 = dx * dx + dy * dy;
         const eyeSurfZ = cz + Math.sqrt(Math.max(0.0004, rEye * rEye - r2));
-        // Gentle anterior corneal accommodation right across the central cornea dome
-        const corneaBump = Math.pow(midLidWeight, 1.35) * 0.013 * tLip;
-        const lipThickness = THREE.MathUtils.lerp(0.002, 0.014, Math.pow(tLip, 0.72));
+        const corneaBump = Math.pow(midLidWeight, 1.35) * 0.0125 * tLip;
+        const lipThickness = THREE.MathUtils.lerp(0.002, 0.013, Math.pow(tLip, 0.72));
         z = eyeSurfZ + lipThickness + corneaBump;
       } else {
-        // Continuous 360° eyelid hood expanding from lid margin seamlessly onto the facial skin
-        const t = (v - 0.14) / 0.86; // 0 = lid margin -> 1 = orbital face skin
+        const t = (v - 0.14) / 0.86; // 0 = lid margin -> 1 = exact flush face fusion
         const tPos = Math.pow(t, 0.94);
 
         dx = THREE.MathUtils.lerp(inner.dx, dxOuter, tPos);
@@ -161,41 +116,75 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
 
         const worldX = cx + side * dx;
         const worldY = cy + dy;
-        const faceZ = evaluateCraniumFaceZ(worldX, worldY);
+        const solved = solveFrontFaceDirection(worldX, worldY);
+        const faceZ = solved.point.z;
 
-        // Spherical eyeball surface height (smoothly extrapolated past equator for continuous wrap)
         const rXY = Math.sqrt(dx * dx + dy * dy);
         const clampedR = Math.min(rXY, rEye * 0.985);
         const sphereZ = cz + Math.sqrt(Math.max(0.0004, rEye * rEye - clampedR * clampedR));
 
-        // Sculpted eyelid anatomy: tarsal fullness, natural upper crease, subtle lower cradle
-        const baseThickness = THREE.MathUtils.lerp(0.014, 0.008, t);
+        // Subtle anatomical eyelid sculpting: soft tarsal fullness, delicate upper crease, smooth lower cradle
+        const baseThickness = THREE.MathUtils.lerp(0.013, 0.005, t);
         const upperTarsal =
-          Math.exp(-Math.pow((t - 0.24) / 0.2, 2)) * 0.0065 * Math.pow(upperWeight, 0.85);
+          Math.exp(-Math.pow((t - 0.23) / 0.19, 2)) * 0.0058 * Math.pow(upperWeight, 0.85);
         const upperCrease =
-          -Math.exp(-Math.pow((t - 0.48) / 0.095, 2)) * 0.0062 * Math.pow(upperWeight, 1.15);
+          -Math.exp(-Math.pow((t - 0.47) / 0.095, 2)) * 0.0052 * Math.pow(upperWeight, 1.15);
         const upperPreSeptal =
-          Math.exp(-Math.pow((t - 0.68) / 0.16, 2)) * 0.0045 * Math.pow(upperWeight, 0.9);
+          Math.exp(-Math.pow((t - 0.68) / 0.16, 2)) * 0.0036 * Math.pow(upperWeight, 0.9);
         const lowerCradle =
-          Math.exp(-Math.pow((t - 0.26) / 0.22, 2)) * 0.0042 * Math.pow(lowerWeight, 0.9);
+          Math.exp(-Math.pow((t - 0.25) / 0.22, 2)) * 0.0036 * Math.pow(lowerWeight, 0.9);
         const corneaBump =
-          Math.pow(midLidWeight, 1.35) * (1.0 - THREE.MathUtils.smoothstep(t, 0.0, 0.55)) * 0.013;
+          Math.pow(midLidWeight, 1.35) * (1.0 - THREE.MathUtils.smoothstep(t, 0.0, 0.55)) * 0.0125;
 
         const lidWrapZ =
           sphereZ + baseThickness + upperTarsal + upperCrease + upperPreSeptal + lowerCradle + corneaBump;
 
-        // Smooth transition from eyeball-wrapping lid hood directly into the sculpted face skin
-        const faceBlend = THREE.MathUtils.smoothstep(t, 0.34, 0.94);
-        const faceTargetZ = faceZ - THREE.MathUtils.smoothstep(t, 0.72, 1.0) * 0.0045;
-        z = THREE.MathUtils.lerp(lidWrapZ, faceTargetZ, faceBlend);
+        // Smooth tangent arrival onto the exact face surface (zero z-fighting, zero visible seam!)
+        const faceBlend = THREE.MathUtils.smoothstep(t, 0.24, 0.88);
+        const microHover = THREE.MathUtils.lerp(
+          0.0012,
+          0.0006,
+          THREE.MathUtils.smoothstep(t, 0.68, 1.0)
+        );
+        z = THREE.MathUtils.lerp(lidWrapZ, faceZ + microHover, faceBlend);
 
-        // Safety floor: anywhere directly over the eyeball sphere, NEVER dip inside sclera
-        if (rXY < rEye + 0.006) {
-          const safeEyeballZ =
-            cz + Math.sqrt(Math.max(0.0, (rEye + 0.006) * (rEye + 0.006) - rXY * rXY));
-          const safeFade = 1.0 - THREE.MathUtils.smoothstep(rXY, rEye * 0.86, rEye + 0.006);
-          z = Math.max(z, safeEyeballZ + 0.003 * safeFade);
+        // Wherever the intact cranium mesh exists outside the inner eye cutout (0.128 x 0.088),
+        // keep the eyelid surface smoothly above faceZ so cranium skin NEVER pokes through the eyelid!
+        const cutNormR2 = (dx / 0.128) * (dx / 0.128) + (dy / 0.088) * (dy / 0.088);
+        if (cutNormR2 > 0.72) {
+          const intactMask = THREE.MathUtils.smoothstep(cutNormR2, 0.72, 0.98);
+          const minFlushZ = faceZ + microHover;
+          if (z < minFlushZ) {
+            z = THREE.MathUtils.lerp(z, minFlushZ, intactMask);
+          }
         }
+
+        // Safety floor strictly over the eyeball sphere so eyelid NEVER clips into white sclera
+        if (rXY < rEye + 0.005) {
+          const safeEyeballZ =
+            cz + Math.sqrt(Math.max(0.0, (rEye + 0.005) * (rEye + 0.005) - rXY * rXY));
+          const safeFade = 1.0 - THREE.MathUtils.smoothstep(rXY, rEye * 0.86, rEye + 0.005);
+          z = Math.max(z, safeEyeballZ + 0.0028 * safeFade);
+        }
+
+        normBlend = THREE.MathUtils.smoothstep(t, 0.56, 0.94);
+        evaluateHeadNormal(solved.ux, solved.uy, solved.uz, tmpFaceNorm);
+
+        const localX = side * dx;
+        const localY = dy;
+        const localZ = z - cz;
+        positions.push(localX, localY, localZ);
+
+        const headUV = evaluateHeadUV(solved.ux, solved.uy, solved.uz);
+        uvs.push(headUV.u, headUV.v);
+
+        targetFaceNormals.push({
+          nx: tmpFaceNorm.x,
+          ny: tmpFaceNorm.y,
+          nz: tmpFaceNorm.z,
+          blend: normBlend,
+        });
+        continue;
       }
 
       const localX = side * dx;
@@ -203,8 +192,16 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
       const localZ = z - cz;
       positions.push(localX, localY, localZ);
 
-      // Sample exact mid-face warm skin tone from textures.skinTone (matches surrounding face 100%)
-      uvs.push(0.5 + (localX / 0.82) * 0.15, 0.48 - (localY / 1.07) * 0.15);
+      const solvedUV = solveFrontFaceDirection(cx + localX, cy + localY);
+      const headUV = evaluateHeadUV(solvedUV.ux, solvedUV.uy, solvedUV.uz);
+      uvs.push(headUV.u, headUV.v);
+
+      targetFaceNormals.push({
+        nx: 0,
+        ny: 0,
+        nz: 1,
+        blend: 0,
+      });
     }
   }
 
@@ -217,11 +214,9 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
       const c = (iv + 1) * stride + iu;
       const d = c + 1;
       if (side === 1) {
-        // Right eye (+X): (c-a) x (b-a) = (+radial) x (+CCW) = +Z outward
         indices.push(a, c, b);
         indices.push(b, c, d);
       } else {
-        // Left eye (-X mirrored): (b-a) x (c-a) = +Z outward
         indices.push(a, b, c);
         indices.push(b, d, c);
       }
@@ -234,7 +229,7 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
-  // Weld 360° seam normals at iu = 0 and iu = uSegs (alpha = 0 & 2*PI) for silky smooth corner shading
+  // 1. Weld 360° seam normals at iu = 0 and iu = uSegs for silky corner shading
   const normAttr = geo.attributes.normal as THREE.BufferAttribute;
   const n0 = new THREE.Vector3();
   const n1 = new THREE.Vector3();
@@ -247,43 +242,55 @@ function buildPeriorbitalEyelidRing(side: 1 | -1): THREE.BufferGeometry {
     normAttr.setXYZ(i0, n0.x, n0.y, n0.z);
     normAttr.setXYZ(i1, n0.x, n0.y, n0.z);
   }
+
+  // 2. Blend outer perimeter normals smoothly into exact analytical faceSurface normals
+  // Eliminates ANY shading discontinuity or visible patch outline around both eyes!
+  for (let idx = 0; idx < targetFaceNormals.length; idx++) {
+    const tf = targetFaceNormals[idx];
+    if (tf.blend > 0.001) {
+      n0.fromBufferAttribute(normAttr, idx);
+      n1.set(tf.nx, tf.ny, tf.nz);
+      n0.lerp(n1, tf.blend).normalize();
+      normAttr.setXYZ(idx, n0.x, n0.y, n0.z);
+    }
+  }
   normAttr.needsUpdate = true;
 
   return geo;
 }
 
 /**
- * Builds a subtle, anatomically tapered upper lash-line rim hugging the upper eyelid margin
+ * Builds a delicate, anatomically tapered upper lash-line rim hugging the upper eyelid margin
  * symmetrically on both eyes without harsh outlines.
  */
 function buildUpperLashRim(side: 1 | -1): THREE.BufferGeometry {
   const rEye = EYE_EFFECTIVE_RADIUS;
   const pts: THREE.Vector3[] = [];
-  const samples = 18;
+  const samples = 20;
 
   for (let i = 0; i <= samples; i++) {
-    const frac = i / samples; // 0 = outer corner -> 1 = inner corner along upper arch (alpha: 0.08 -> PI-0.08)
+    const frac = i / samples;
     const alpha = THREE.MathUtils.lerp(0.08, Math.PI - 0.08, frac);
     const sinA = Math.sin(alpha);
     const { dx, dy } = evaluateAperturePoint(alpha);
     const r2 = dx * dx + dy * dy;
     const eyeSurfZ = Math.sqrt(Math.max(0.0004, rEye * rEye - r2));
-    const corneaBump = Math.pow(Math.max(0, sinA), 1.35) * 0.013;
+    const corneaBump = Math.pow(Math.max(0, sinA), 1.35) * 0.0125;
 
-    pts.push(new THREE.Vector3(side * dx, dy + 0.001, eyeSurfZ + 0.0135 + corneaBump));
+    pts.push(new THREE.Vector3(side * dx, dy + 0.0008, eyeSurfZ + 0.0128 + corneaBump));
   }
 
   const curve = new THREE.CatmullRomCurve3(pts);
   const segs = 22;
   const radialSegs = 6;
-  const geo = new THREE.TubeGeometry(curve, segs, 0.0036, radialSegs, false);
+  const geo = new THREE.TubeGeometry(curve, segs, 0.0034, radialSegs, false);
   const pos = geo.attributes.position;
   const ringStride = radialSegs + 1;
 
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
     const center = curve.getPointAt(t);
-    const taper = 0.2 + 0.8 * Math.pow(Math.sin(t * Math.PI), 0.7);
+    const taper = 0.2 + 0.8 * Math.pow(Math.sin(t * Math.PI), 0.72);
     for (let j = 0; j < ringStride; j++) {
       const idx = i * ringStride + j;
       pos.setXYZ(
@@ -299,17 +306,23 @@ function buildUpperLashRim(side: 1 | -1): THREE.BufferGeometry {
 }
 
 /**
- * Builds 100% symmetrical, continuous 360° periorbital eyelid hoods for both left and right eyes.
- * Completely encloses upper, lower, medial, and lateral sclera and blends seamlessly into face skin.
+ * Builds 100% symmetrical, seamless 360° periorbital eyelid hoods sharing the unified face material.
  */
-export function buildSymmetricalEyelids(skinMat: THREE.MeshPhongMaterial): SculptedEyelidsBundle {
+export function buildSymmetricalEyelids(faceMat: THREE.MeshPhongMaterial): SculptedEyelidsBundle {
   const group = new THREE.Group();
   group.name = 'SculptedAnatomicalEyelids';
 
   const lashLineMat = new THREE.MeshLambertMaterial({
-    color: new THREE.Color('#2c201a'),
+    color: new THREE.Color('#161416'),
     transparent: true,
     opacity: 1.0,
+    depthWrite: true,
+  });
+
+  const lowerLashMat = new THREE.MeshLambertMaterial({
+    color: new THREE.Color('#3b2820'),
+    transparent: true,
+    opacity: 0.55,
     depthWrite: true,
   });
 
@@ -318,7 +331,7 @@ export function buildSymmetricalEyelids(skinMat: THREE.MeshPhongMaterial): Sculp
     eyeSocketGroup.name = side === 1 ? 'RightEyelids' : 'LeftEyelids';
     eyeSocketGroup.position.set(side * EYE_SOCKET_X, EYE_SOCKET_Y, EYE_SOCKET_Z);
 
-    const periorbitalMesh = new THREE.Mesh(buildPeriorbitalEyelidRing(side), skinMat);
+    const periorbitalMesh = new THREE.Mesh(buildPeriorbitalEyelidRing(side), faceMat);
     periorbitalMesh.name = side === 1 ? 'RightPeriorbitalEyelid' : 'LeftPeriorbitalEyelid';
     eyeSocketGroup.add(periorbitalMesh);
 
@@ -326,11 +339,28 @@ export function buildSymmetricalEyelids(skinMat: THREE.MeshPhongMaterial): Sculp
     lashMesh.name = side === 1 ? 'RightUpperLashRim' : 'LeftUpperLashRim';
     eyeSocketGroup.add(lashMesh);
 
+    // Subtle delicate lower lash margin for lifelike close-up depth
+    const lowerPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const frac = i / 14;
+      const alpha = THREE.MathUtils.lerp(Math.PI + 0.14, Math.PI * 2 - 0.14, frac);
+      const { dx, dy } = evaluateAperturePoint(alpha);
+      const r2 = dx * dx + dy * dy;
+      const eyeSurfZ = Math.sqrt(Math.max(0.0004, EYE_EFFECTIVE_RADIUS * EYE_EFFECTIVE_RADIUS - r2));
+      const corneaBump = Math.pow(Math.max(0, -Math.sin(alpha)), 1.35) * 0.0125;
+      lowerPts.push(new THREE.Vector3(side * dx, dy - 0.0008, eyeSurfZ + 0.0122 + corneaBump));
+    }
+    const lowerLashMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lowerPts), 16, 0.0016, 5, false),
+      lowerLashMat
+    );
+    eyeSocketGroup.add(lowerLashMesh);
+
     group.add(eyeSocketGroup);
   }
 
   return {
     group,
-    materials: [lashLineMat],
+    materials: [lashLineMat, lowerLashMat],
   };
 }

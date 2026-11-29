@@ -64,9 +64,9 @@ export function buildVisionMechanism(textures: ProceduralTextures): VisionMechan
   // 1. EYEBALL LAYERS (Sklera, Koroid, Retina, Vitreous Humor, Fovea, Photoreceptors)
   // =========================================================================
   const scleraMat = new THREE.MeshPhongMaterial({
-    color: '#ece8e1',
-    specular: '#d4d0c8',
-    shininess: 34,
+    color: '#efece6',
+    specular: '#e4dfd7',
+    shininess: 48,
     emissive: '#000000',
     side: THREE.DoubleSide,
   });
@@ -86,9 +86,9 @@ export function buildVisionMechanism(textures: ProceduralTextures): VisionMechan
   root.add(scleraMedial);
 
   const scleraCoverMat = new THREE.MeshPhongMaterial({
-    color: '#ece8e1',
-    specular: '#d4d0c8',
-    shininess: 34,
+    color: '#efece6',
+    specular: '#e4dfd7',
+    shininess: 48,
     emissive: '#000000',
     transparent: true,
     opacity: 1.0,
@@ -262,12 +262,12 @@ export function buildVisionMechanism(textures: ProceduralTextures): VisionMechan
   corneaGeo.rotateX(Math.PI / 2);
 
   const corneaMat = new THREE.MeshPhongMaterial({
-    color: '#e0f2fe',
+    color: '#f4faff',
     specular: '#ffffff',
-    shininess: 180,
+    shininess: 220,
     emissive: '#000000',
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.24,
     depthWrite: false,
   });
   const corneaMesh = new THREE.Mesh(corneaGeo, corneaMat);
@@ -276,15 +276,47 @@ export function buildVisionMechanism(textures: ProceduralTextures): VisionMechan
   tagClickable(corneaMesh, 'kornea', clickableMeshes);
   root.add(corneaMesh);
 
-  // Subtle limbal corneal edge ring for depth clarity
+  // Lifelike dual corneal catchlight reflections (matched symmetrically with left eye; fade gently on cutaway)
+  const rightCatchlightMainMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const rightCatchlightMain = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0135, 12),
+    rightCatchlightMainMat
+  );
+  rightCatchlightMain.position.set(0.027, 0.025, 0.194);
+  rightCatchlightMain.rotation.set(-0.22, 0.24, 0);
+  rightCatchlightMain.renderOrder = 8;
+  root.add(rightCatchlightMain);
+
+  const rightCatchlightSubMat = new THREE.MeshBasicMaterial({
+    color: '#eef7ff',
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  const rightCatchlightSub = new THREE.Mesh(
+    new THREE.CircleGeometry(0.0065, 10),
+    rightCatchlightSubMat
+  );
+  rightCatchlightSub.position.set(-0.025, -0.021, 0.194);
+  rightCatchlightSub.rotation.set(0.18, -0.22, 0);
+  rightCatchlightSub.renderOrder = 8;
+  root.add(rightCatchlightSub);
+
+  // Subtle limbal corneal edge ring (discreet in portrait view, emphasized in cutaway/cornea focus)
+  const corneaLimbusMat = new THREE.MeshBasicMaterial({
+    color: '#bae6fd',
+    transparent: true,
+    opacity: 0.06,
+    depthWrite: false,
+  });
   const corneaLimbus = new THREE.Mesh(
     new THREE.TorusGeometry(0.095, 0.004, 6, 24),
-    new THREE.MeshBasicMaterial({
-      color: '#bae6fd',
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-    })
+    corneaLimbusMat
   );
   corneaLimbus.position.set(0, 0, 0.145);
   root.add(corneaLimbus);
@@ -306,13 +338,15 @@ export function buildVisionMechanism(textures: ProceduralTextures): VisionMechan
   tagClickable(aqueousMesh, 'aqueous_humor', clickableMeshes);
   root.add(aqueousMesh);
 
-  // Radial Fibrous Iris (flat recessed ring — pupil sits cleanly inside as a dark opening)
-  const irisMat = new THREE.MeshLambertMaterial({
+  // Radial Fibrous Dark-Brown Iris (flat recessed ring — pupil sits cleanly inside as a dark opening)
+  const irisMat = new THREE.MeshPhongMaterial({
     map: textures.irisColor,
+    specular: '#321c10',
+    shininess: 18,
     emissive: '#000000',
     side: THREE.DoubleSide,
   });
-  const irisDisc = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.084, 28), irisMat);
+  const irisDisc = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.085, 28), irisMat);
   irisDisc.position.set(0, 0, 0.144);
   tagClickable(irisDisc, 'iris', clickableMeshes);
   root.add(irisDisc);
@@ -875,7 +909,12 @@ export function buildVisionMechanism(textures: ProceduralTextures): VisionMechan
     petalMat.emissiveIntensity = activeKey === 'source' ? 0.8 + pulse * 0.35 : 0.32 * brightnessVis;
 
     setHi(corneaMat, activeKey === 'kornea', _emissiveHi, 0.72);
-    corneaMat.opacity = activeKey === 'kornea' ? 0.56 : 0.34;
+    corneaMat.opacity = activeKey === 'kornea' ? 0.54 : THREE.MathUtils.lerp(0.24, 0.34, openAmount);
+    corneaLimbusMat.opacity =
+      activeKey === 'kornea' ? 0.55 : THREE.MathUtils.lerp(0.06, 0.38, openAmount);
+    const catchFade = 1.0 - THREE.MathUtils.smoothstep(openAmount, 0.15, 0.75);
+    rightCatchlightMainMat.opacity = 0.78 * catchFade;
+    rightCatchlightSubMat.opacity = 0.34 * catchFade;
 
     setHi(aqueousMat, activeKey === 'aqueous_humor', _emissiveHi, 0.75);
     aqueousMat.opacity = activeKey === 'aqueous_humor' ? 0.52 : 0.22;

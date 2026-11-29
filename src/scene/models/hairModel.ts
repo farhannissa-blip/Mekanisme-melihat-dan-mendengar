@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ProceduralTextures } from '../textures';
+import { evaluateHeadPoint, HEAD_CENTER_Y } from './faceSurface';
 
 export interface SculptedHairBundle {
   group: THREE.Group;
@@ -7,87 +8,47 @@ export interface SculptedHairBundle {
 }
 
 /**
- * Exact anatomical skull surface evaluator matching craniumGeo in humanHeadModel.ts.
- * Ensures every hair vertex and clump hugs the cranium cleanly with zero gap and zero clipping.
+ * Exact anatomical skull surface evaluator delegating directly to faceSurface.ts.
+ * Guarantees 100% geometric sync with the unified head mesh (zero gap, zero forehead clipping).
  */
 function evaluateSkullSurface(nx: number, ny: number, nz: number): THREE.Vector3 {
-  const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const r = 0.92;
-  let x = ux * r * 0.895;
-  let y = uy * r * 1.165;
-  let z = uz * r * 1.025;
-
-  // Forehead smooth lift
-  if (uy > 0.25 && uz > 0.2) {
-    const foreheadSmooth =
-      Math.exp(-Math.pow((uy - 0.46) / 0.24, 2)) * Math.exp(-Math.pow(ux / 0.52, 2));
-    z += foreheadSmooth * 0.025;
-  }
-
-  // Lower face taper & occipital back taper
-  if (uy < 0.06) {
-    const lower = THREE.MathUtils.clamp((0.06 - uy) / 1.0, 0, 1);
-    x *= 1.0 - lower * 0.31;
-    if (uz <= 0) {
-      z *= 1.0 - lower * 0.38;
-    }
-  }
-
-  // Occipital curve at back of skull
-  if (uz < -0.15 && uy > -0.12) {
-    const occ = Math.exp(-Math.pow((uy - 0.12) / 0.42, 2)) * -uz;
-    z -= occ * 0.125;
-  }
-
-  // Temporal indentation on upper-front sides
-  if (uz > 0.3) {
-    const temple =
-      Math.exp(-Math.pow((Math.abs(ux) - 0.72) / 0.15, 2)) *
-      Math.exp(-Math.pow((uy - 0.2) / 0.21, 2));
-    x -= Math.sign(ux) * temple * 0.044;
-  }
-
-  return new THREE.Vector3(x, y + 1.62, z);
+  return evaluateHeadPoint(nx, ny, nz, new THREE.Vector3());
 }
 
 /**
- * Natural male hairline latitude (phi from top pole, in radians) around azimuth angle theta:
- * - theta = 0 is straight front (+Z, forehead)
- * - theta = ±PI/2 are left/right sides (ears at z ≈ -0.04, x ≈ ±0.83)
- * - theta = ±PI is straight back (-Z, clean tapered nape well above neck)
+ * Natural boy hairline latitude (phi from top pole, in radians) around azimuth angle theta:
+ * - theta = 0 is straight front (+Z, proportional child forehead)
+ * - theta = ±PI/2 are left/right sides (ears at z ≈ -0.04, x ≈ ±0.83 remain 100% clear)
+ * - theta = ±PI is straight back (-Z, clean tapered youthful nape)
  */
 function getMaleHairlinePhi(theta: number): number {
   const absT = Math.abs(theta); // 0 (front) -> PI (back)
 
-  // Gentle organic irregularity at front/temples, smoothly damped at nape for a neat tapered cut
+  // Soft natural hairline micro-undulation at forehead/temples, clean tapered nape at back
   const backCleanMask = THREE.MathUtils.smoothstep(absT, 1.85, 2.55);
   const organicWobble =
-    (Math.sin(theta * 5.0 + 0.45) * 0.012 + Math.cos(theta * 9.0 - 0.35) * 0.006) *
+    (Math.sin(theta * 5.0 + 0.45) * 0.015 + Math.cos(theta * 9.0 - 0.35) * 0.008) *
     (1.0 - backCleanMask * 0.78);
 
-  // Smooth transition: forehead (1.08) -> side (1.44) -> behind ear (1.70) -> clean tapered nape (1.81)
+  // Smooth transition: natural child forehead (1.12) -> side (1.46) -> behind ear (1.73) -> tapered nape (1.82)
   const frontToSide = THREE.MathUtils.smoothstep(absT, 0.72, 1.48);
   const sideToMastoid = THREE.MathUtils.smoothstep(absT, 1.66, 2.28);
   const mastoidToNape = THREE.MathUtils.smoothstep(absT, 2.25, 2.85);
 
-  let phi = THREE.MathUtils.lerp(1.08, 1.45, frontToSide);
-  phi = THREE.MathUtils.lerp(phi, 1.72, sideToMastoid);
-  phi = THREE.MathUtils.lerp(phi, 1.81, mastoidToNape);
+  let phi = THREE.MathUtils.lerp(1.12, 1.46, frontToSide);
+  phi = THREE.MathUtils.lerp(phi, 1.73, sideToMastoid);
+  phi = THREE.MathUtils.lerp(phi, 1.82, mastoidToNape);
 
-  // Subtle natural male temple corner recess (absT ≈ 0.60 rad)
-  const templeRecess = Math.exp(-Math.pow((absT - 0.6) / 0.2, 2)) * -0.07;
+  // Soft youthful temple corner (no receding adult hairline)
+  const templeRecess = Math.exp(-Math.pow((absT - 0.62) / 0.22, 2)) * -0.032;
 
-  // Neat tapered sideburn dipping gently in front of the ear tragus (absT ≈ 1.32 rad)
-  const sideburnDip = Math.exp(-Math.pow((absT - 1.32) / 0.13, 2)) * 0.17;
+  // Natural soft sideburn dipping gently in front of the ear tragus (absT ≈ 1.32 rad)
+  const sideburnDip = Math.exp(-Math.pow((absT - 1.32) / 0.13, 2)) * 0.16;
 
   // Clean arch hugging closely over the ear helix so the pinna remains 100% unobstructed (absT ≈ 1.60 rad)
-  const earArchCutout = Math.exp(-Math.pow((absT - 1.6) / 0.17, 2)) * -0.1;
+  const earArchCutout = Math.exp(-Math.pow((absT - 1.6) / 0.18, 2)) * -0.115;
 
-  // Subtle natural upward center-nape arch for an anatomical tapered male neckline (never boxy or low)
+  // Natural soft center-nape arch for an anatomical tapered neckline
   const napeCenterArch = Math.exp(-Math.pow((absT - Math.PI) / 0.42, 2)) * -0.022;
 
   return phi + organicWobble + templeRecess + sideburnDip + earArchCutout + napeCenterArch;
@@ -95,8 +56,7 @@ function getMaleHairlinePhi(theta: number): number {
 
 /**
  * Shared radial hair-volume thickness profile over the skull surface.
- * Used by both the watertight base mesh AND sculpted micro-clumps so every lock hugs
- * the sculpted hair mass cleanly with zero floating gaps and zero skull penetration.
+ * Thick, naturally voluminous, slightly wavy child hair mass (zero helmet stiffness).
  */
 function evaluateHairBaseOffset(
   nx: number,
@@ -106,64 +66,62 @@ function evaluateHairBaseOffset(
   phi: number,
   v: number
 ): number {
-  const topMask = THREE.MathUtils.smoothstep(ny, 0.3, 0.85);
+  const topMask = THREE.MathUtils.smoothstep(ny, 0.24, 0.84);
   const upperFrontBoost =
-    THREE.MathUtils.smoothstep(nz, -0.08, 0.72) * THREE.MathUtils.smoothstep(ny, 0.36, 0.82);
+    THREE.MathUtils.smoothstep(nz, -0.05, 0.75) * THREE.MathUtils.smoothstep(ny, 0.3, 0.82);
 
-  // Balanced occipital & upper-back crown fullness (neither puffed out nor flat-painted)
+  // Fuller natural occipital & crown volume for thick boy's hair
   const backMask = THREE.MathUtils.smoothstep(-nz, 0.05, 0.72);
   const upperBackVolume =
-    backMask * THREE.MathUtils.smoothstep(ny, 0.18, 0.78) * 0.024;
+    backMask * THREE.MathUtils.smoothstep(ny, 0.16, 0.78) * 0.03;
   const midOccipitalVolume =
-    backMask * Math.exp(-Math.pow((phi - 1.18) / 0.45, 2)) * 0.017;
+    backMask * Math.exp(-Math.pow((phi - 1.18) / 0.45, 2)) * 0.021;
 
-  // Progressive barber-tapered fade approaching hairline, sideburns, and nape
-  const napeTaperStart = THREE.MathUtils.lerp(0.76, 0.68, backMask);
+  // Progressive natural taper approaching hairline, sideburns, and nape
+  const napeTaperStart = THREE.MathUtils.lerp(0.77, 0.68, backMask);
   const edgeFade = 1.0 - THREE.MathUtils.smoothstep(v, napeTaperStart, 1.0);
 
-  // Integrated multi-frequency organic hair-flow ripples (continuous across theta = ±PI!)
-  // Radiates gently with natural curved growth from the slightly off-center back crown
-  const crownCurveShift = Math.sin(phi * 1.9) * 0.42 + (backMask * Math.sin(theta) * 0.35);
-  const waveA = Math.sin(theta * 12.0 + phi * 3.2 + crownCurveShift);
-  const waveB = Math.cos(theta * 19.0 - phi * 2.4 + Math.sin(theta * 3.0) * 0.6);
-  const waveC = Math.sin(theta * 7.0 + phi * 5.2 - 0.5);
+  // Integrated multi-frequency organic wavy hair-flow ripples (continuous across theta = ±PI!)
+  const crownCurveShift = Math.sin(phi * 2.1) * 0.5 + backMask * Math.sin(theta) * 0.35;
+  const waveA = Math.sin(theta * 11.0 + phi * 3.8 + crownCurveShift);
+  const waveB = Math.cos(theta * 17.0 - phi * 2.9 + Math.sin(theta * 3.0) * 0.7);
+  const waveC = Math.sin(theta * 6.0 + phi * 5.6 - 0.5);
 
   // Damp ripples right at the very top pole (phi -> 0) to prevent any geometric pinch
   const poleFade = THREE.MathUtils.smoothstep(phi, 0.06, 0.28);
   const strandRelief =
-    (waveA * 0.45 + waveB * 0.35 + waveC * 0.2) *
-    0.0065 *
-    (0.4 + 0.6 * topMask + 0.25 * backMask) *
+    (waveA * 0.46 + waveB * 0.34 + waveC * 0.2) *
+    0.0085 *
+    (0.45 + 0.65 * topMask + 0.28 * backMask) *
     poleFade *
     edgeFade;
 
-  // Subtle modern side-swept top volume
-  const sweepAsym = Math.exp(-Math.pow((nx - 0.2) / 0.52, 2)) * topMask * 0.019;
+  // Natural casual off-center volume fullness
+  const sweepAsym = Math.exp(-Math.pow((nx - 0.16) / 0.56, 2)) * topMask * 0.022;
 
   const thickness =
-    (0.013 +
-      topMask * 0.041 +
-      upperFrontBoost * 0.02 +
+    (0.016 +
+      topMask * 0.05 +
+      upperFrontBoost * 0.026 +
       upperBackVolume +
       midOccipitalVolume +
       sweepAsym) *
       edgeFade +
-    0.0028;
+    0.003;
 
-  // Tuck the final hairline border ring subtly into the skull so there is NEVER a visible gap or shelf
-  const borderTuck = v > 0.94 ? THREE.MathUtils.smoothstep(v, 0.94, 1.0) * -0.0055 : 0;
+  // Tuck the final hairline border ring subtly onto the skull (smooth feather, zero harsh cliff)
+  const borderTuck = v > 0.92 ? THREE.MathUtils.smoothstep(v, 0.92, 1.0) * -0.0042 : 0;
 
   return thickness + strandRelief + borderTuck;
 }
 
 /**
  * Builds the seamless, watertight sculpted hair base shell hugging the cranium.
- * Features exact integer UV wrapping and welded seam normals along theta = ±PI so the
- * back of the head has ZERO vertical seam, ZERO crown pinch, and a soft tapered neckline.
+ * High-resolution 96x38 wavy volume mesh with welded seam normals along theta = ±PI.
  */
 function buildContouredHairBase(): THREE.BufferGeometry {
-  const radialSegs = 72;
-  const ringSegs = 28;
+  const radialSegs = 96;
+  const ringSegs = 38;
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -186,7 +144,7 @@ function buildContouredHairBase(): THREE.BufferGeometry {
       const nz = sinPhi * Math.cos(theta);
 
       const skullPt = evaluateSkullSurface(nx, ny, nz);
-      const outDir = new THREE.Vector3(skullPt.x, skullPt.y - 1.62, skullPt.z).normalize();
+      const outDir = new THREE.Vector3(skullPt.x, skullPt.y - HEAD_CENTER_Y, skullPt.z).normalize();
       const offset = evaluateHairBaseOffset(nx, ny, nz, theta, phi, v);
 
       const finalPt = skullPt.addScaledVector(outDir, offset);
@@ -251,26 +209,26 @@ interface LockSpec {
 }
 
 /**
- * Builds a softly-feathered, scalp-blended hair clump along a 3D curve.
- * Uses a low-profile rounded arch whose outer margins tuck into the underlying hair base
- * so clumps merge visually into one cohesive haircut rather than floating strips/panels.
+ * Builds a broad, low-profile, softly-feathered hair sheet along a 3D curve.
+ * Uses a flat organic ribbon arch (NOT a round tube/cable!) whose edges blend invisibly
+ * into the sculpted hair volume for cohesive natural layered hair.
  */
 function buildSculptedLockGeometry(spec: LockSpec): THREE.BufferGeometry {
-  const segs = spec.segments ?? 9;
+  const segs = spec.segments ?? 10;
   const curve = new THREE.CatmullRomCurve3(spec.points);
-  const tipPow = spec.tipPower ?? 1.55;
+  const tipPow = spec.tipPower ?? 1.5;
 
-  // 8-point feathered crescent cross-section: rounded crown ridge with tucked-in margins
+  // Sleek low-profile feathered hair ribbon cross-section (zero cable/tube roundness!)
   const profile: Array<[number, number, number]> = [
     // [sideFactor, normalFactor, uCoord]
-    [-1.0, -0.32, 0.0],
-    [-0.7, 0.28, 0.18],
-    [-0.28, 0.86, 0.36],
+    [-1.0, -0.42, 0.0],
+    [-0.72, 0.22, 0.16],
+    [-0.36, 0.78, 0.34],
     [0.0, 1.0, 0.5],
-    [0.28, 0.86, 0.64],
-    [0.7, 0.28, 0.82],
-    [1.0, -0.32, 1.0],
-    [0.0, -0.45, 0.5], // buried underside spine
+    [0.36, 0.78, 0.66],
+    [0.72, 0.22, 0.84],
+    [1.0, -0.42, 1.0],
+    [0.0, -0.52, 0.5], // buried underside spine tucked inside base mass
   ];
   const ringCount = profile.length;
 
@@ -278,7 +236,7 @@ function buildSculptedLockGeometry(spec: LockSpec): THREE.BufferGeometry {
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  const headCenter = new THREE.Vector3(0, 1.62, 0);
+  const headCenter = new THREE.Vector3(0, HEAD_CENTER_Y, 0);
   const upVec = new THREE.Vector3();
   const sideVec = new THREE.Vector3();
 
@@ -296,11 +254,11 @@ function buildSculptedLockGeometry(spec: LockSpec): THREE.BufferGeometry {
     }
     upVec.crossVectors(sideVec, tangent).normalize();
 
-    // Organic hair clump profile: anchored root -> smooth body -> softly feathered tip
-    const rootTaper = THREE.MathUtils.smoothstep(t, 0.0, 0.22);
+    // Organic hair sheet profile: buried seamless root -> broad soft body -> feathered tip
+    const rootTaper = THREE.MathUtils.smoothstep(t, 0.0, 0.24);
     const tipTaper = 1.0 - Math.pow(t, tipPow);
-    const widthScale = (0.36 + 0.64 * rootTaper) * Math.max(0.08, tipTaper);
-    const thickScale = (0.28 + 0.72 * rootTaper) * Math.max(0.06, tipTaper);
+    const widthScale = (0.45 + 0.55 * rootTaper) * Math.max(0.1, tipTaper);
+    const thickScale = (0.24 + 0.76 * rootTaper) * Math.max(0.05, tipTaper);
 
     const halfW = spec.width * 0.5 * widthScale;
     const thick = spec.thickness * thickScale;
@@ -311,7 +269,7 @@ function buildSculptedLockGeometry(spec: LockSpec): THREE.BufferGeometry {
       const vy = pt.y + sideVec.y * (sx * halfW) + upVec.y * (ny * thick);
       const vz = pt.z + sideVec.z * (sx * halfW) + upVec.z * (ny * thick);
       positions.push(vx, vy, vz);
-      uvs.push(uCoord, t * 1.1);
+      uvs.push(uCoord, t * 1.15);
     }
   }
 
@@ -398,10 +356,17 @@ function wrapTheta(theta: number): number {
  * Places a control point directly relative to the sculpted contoured hair base surface
  * at spherical (theta, phi) + extraOffset (negative tucks inside base, positive lifts gently).
  */
-function hairBasePtAt(theta: number, phi: number, extraOffset: number): THREE.Vector3 {
+function hairBasePtAt(
+  theta: number,
+  phi: number,
+  extraOffset: number,
+  allowFringeOverhang = false
+): THREE.Vector3 {
   const wTheta = wrapTheta(theta);
   const maxPhi = getMaleHairlinePhi(wTheta);
-  const clampedPhi = THREE.MathUtils.clamp(phi, 0.005, maxPhi - 0.015);
+  const clampedPhi = allowFringeOverhang
+    ? THREE.MathUtils.clamp(phi, 0.005, maxPhi + 0.068)
+    : THREE.MathUtils.clamp(phi, 0.005, maxPhi - 0.015);
   const v = THREE.MathUtils.clamp(clampedPhi / maxPhi, 0, 1);
 
   const sinP = Math.sin(clampedPhi);
@@ -410,53 +375,58 @@ function hairBasePtAt(theta: number, phi: number, extraOffset: number): THREE.Ve
   const nz = sinP * Math.cos(wTheta);
 
   const pt = evaluateSkullSurface(nx, ny, nz);
-  const out = new THREE.Vector3(pt.x, pt.y - 1.62, pt.z).normalize();
-  const baseOffset = evaluateHairBaseOffset(nx, ny, nz, wTheta, clampedPhi, v);
+  const out = new THREE.Vector3(pt.x, pt.y - HEAD_CENTER_Y, pt.z).normalize();
+  // Over forehead, guarantee smooth positive clearance directly above unified forehead skin (zero clipping!)
+  const baseOffset =
+    clampedPhi > maxPhi
+      ? 0.0105
+      : evaluateHairBaseOffset(nx, ny, nz, wTheta, clampedPhi, v);
   return pt.addScaledVector(out, baseOffset + extraOffset);
 }
 
 /**
- * Builds a complete, anatomically fitted 3D short-textured men's haircut:
- * - Seamless contoured hair base with natural hairline, clean ear arch, and tapered nape
- * - Cohesive sculpted hair clumps on top/front, natural curved crown flow, closely shingled
- *   short back occipital layers, and sleek tapered sides (zero hanging strips or gaps).
+ * Builds a cohesive, thick, slightly wavy jet-black short haircut for the Indonesian boy character:
+ * - High-resolution sculpted hair volume shell synced directly to faceSurface.ts
+ * - Broad softly-feathered overlapping hair sheets (eliminates cable/tube appearance!)
+ * - Softly tousled wavy front bangs resting cleanly above the forehead & eyebrows (zero clipping)
+ * - Clean arch around both ears for 100% unobstructed ear exploration.
  */
 export function buildMensTexturedHair(textures: ProceduralTextures): SculptedHairBundle {
   const group = new THREE.Group();
   group.name = 'MensShortTexturedHair';
 
-  // Soft natural matte-velvet hair shading (never plastic/glossy, never crushed black)
+  // Rich natural jet-black (hitam pekat) hair shading with soft realistic silk sheen
   const baseMat = new THREE.MeshPhongMaterial({
-    color: new THREE.Color('#f4ece6'),
+    color: new THREE.Color('#e2e4ea'),
     map: textures.hairStrands,
     bumpMap: textures.hairBump,
-    bumpScale: 0.018,
-    specular: new THREE.Color('#42332a'),
-    shininess: 11,
+    bumpScale: 0.022,
+    specular: new THREE.Color('#353842'),
+    shininess: 15,
     transparent: true,
     opacity: 1.0,
     depthWrite: true,
   });
 
   const mainClumpMat = new THREE.MeshPhongMaterial({
-    color: new THREE.Color('#fbf2eb'),
+    color: new THREE.Color('#eceef5'),
     map: textures.hairStrands,
     bumpMap: textures.hairBump,
-    bumpScale: 0.021,
-    specular: new THREE.Color('#4b3a30'),
-    shininess: 14,
+    bumpScale: 0.024,
+    specular: new THREE.Color('#454956'),
+    shininess: 18,
     transparent: true,
     opacity: 1.0,
     depthWrite: true,
   });
 
   const accentClumpMat = new THREE.MeshPhongMaterial({
-    color: new THREE.Color('#ffe9da'),
+    color: new THREE.Color('#ffffff'),
     map: textures.hairStrands,
     bumpMap: textures.hairBump,
-    bumpScale: 0.021,
-    specular: new THREE.Color('#564337'),
-    shininess: 16,
+    bumpScale: 0.023,
+    specular: new THREE.Color('#5a5f70'),
+    shininess: 22,
     transparent: true,
     opacity: 1.0,
     depthWrite: true,
@@ -467,7 +437,7 @@ export function buildMensTexturedHair(textures: ProceduralTextures): SculptedHai
   baseMesh.name = 'HairContouredBase';
   group.add(baseMesh);
 
-  // 2. Cohesive sculpted directional hair clumps
+  // 2. Broad, softly-feathered overlapping wavy hair sheets (never thin cables!)
   const mainLockGeos: THREE.BufferGeometry[] = [];
   const accentLockGeos: THREE.BufferGeometry[] = [];
 
@@ -487,71 +457,92 @@ export function buildMensTexturedHair(textures: ProceduralTextures): SculptedHai
   };
 
   // =========================================================================
-  // A. TOP & UPPER CROWN LAYERED LOCKS (Swept gently forward & to the right)
+  // A. TOP & UPPER CROWN BROAD LAYERED WAVY SHEETS (Cohesive organic volume)
   // =========================================================================
   const topRows = [
-    { count: 7, startPhi: 0.08, endPhi: 0.56, lift: 0.014, width: 0.132, thick: 0.025 },
-    { count: 8, startPhi: 0.24, endPhi: 0.78, lift: 0.016, width: 0.125, thick: 0.026 },
-    { count: 8, startPhi: 0.42, endPhi: 0.94, lift: 0.015, width: 0.118, thick: 0.024 },
-    { count: 7, startPhi: 0.58, endPhi: 1.04, lift: 0.012, width: 0.108, thick: 0.021 },
+    { count: 8, startPhi: 0.07, endPhi: 0.56, lift: 0.011, width: 0.195, thick: 0.0155 },
+    { count: 9, startPhi: 0.22, endPhi: 0.78, lift: 0.012, width: 0.185, thick: 0.016 },
+    { count: 9, startPhi: 0.4, endPhi: 0.96, lift: 0.011, width: 0.172, thick: 0.0145 },
+    { count: 8, startPhi: 0.56, endPhi: 1.06, lift: 0.009, width: 0.158, thick: 0.013 },
   ];
 
   topRows.forEach((row, rowIdx) => {
     for (let i = 0; i < row.count; i++) {
       const frac = row.count > 1 ? i / (row.count - 1) : 0.5;
-      const startTheta = THREE.MathUtils.lerp(-0.96, 0.78, frac) + (rand() - 0.5) * 0.08;
-      const sweepDelta = 0.2 + (rand() - 0.5) * 0.06;
+      const startTheta = THREE.MathUtils.lerp(-1.02, 0.88, frac) + (rand() - 0.5) * 0.08;
+      const sweepDelta = 0.16 + (rand() - 0.5) * 0.1;
+      const waveAmp = (0.036 + rand() * 0.034) * (i % 2 === 0 ? 1 : -1);
       const jitterPhi = (rand() - 0.5) * 0.04;
 
       const sPhi = Math.max(0.04, row.startPhi + jitterPhi);
       const tipTheta = startTheta + sweepDelta;
-      const ePhi = Math.min(getMaleHairlinePhi(tipTheta) - 0.02, row.endPhi + jitterPhi);
+      const ePhi = Math.min(getMaleHairlinePhi(tipTheta) - 0.015, row.endPhi + jitterPhi);
 
-      // Root & tip softly tucked into the sculpted base; mid-body gives natural layered volume
       const p0 = hairBasePtAt(startTheta, sPhi, -0.004);
       const p1 = hairBasePtAt(
-        startTheta + sweepDelta * 0.42,
-        THREE.MathUtils.lerp(sPhi, ePhi, 0.36),
-        row.lift + rand() * 0.005
+        startTheta + sweepDelta * 0.36 + waveAmp,
+        THREE.MathUtils.lerp(sPhi, ePhi, 0.34),
+        row.lift + rand() * 0.0035
       );
       const p2 = hairBasePtAt(
-        startTheta + sweepDelta * 0.8,
-        THREE.MathUtils.lerp(sPhi, ePhi, 0.74),
-        row.lift * 0.78 + rand() * 0.004
+        startTheta + sweepDelta * 0.74 - waveAmp * 0.72,
+        THREE.MathUtils.lerp(sPhi, ePhi, 0.72),
+        row.lift * 0.8 + rand() * 0.003
       );
       const p3 = hairBasePtAt(tipTheta, ePhi, -0.003);
 
       addLock({
         points: [p0, p1, p2, p3],
-        width: row.width * (0.92 + rand() * 0.16),
-        thickness: row.thick * (0.9 + rand() * 0.18),
-        segments: 9,
-        highlight: (i + rowIdx) % 4 === 1,
+        width: row.width * (0.94 + rand() * 0.14),
+        thickness: row.thick * (0.92 + rand() * 0.16),
+        segments: 10,
+        highlight: (i + rowIdx) % 3 === 1,
       });
     }
   });
 
   // =========================================================================
-  // B. FRONT TEXTURED FRINGE (Soft short bangs neatly above eyebrows)
+  // B. SOFTLY FEATHERED WAVY FRONT BANGS (Zero forehead clipping, cleanly ABOVE eyebrows!)
   // =========================================================================
-  const fringeCount = 9;
-  for (let i = 0; i < fringeCount; i++) {
-    const frac = i / (fringeCount - 1);
-    const startTheta = THREE.MathUtils.lerp(-0.62, 0.54, frac);
-    const sweep = 0.16 + (rand() - 0.5) * 0.06;
-    const tipTheta = startTheta + sweep;
+  const fringeSpecs = [
+    { startT: -0.66, sweep: 0.11, wave: -0.03, overhang: 0.025, w: 0.145, th: 0.0125, hi: false },
+    { startT: -0.52, sweep: 0.15, wave: 0.038, overhang: 0.048, w: 0.152, th: 0.014, hi: true },
+    { startT: -0.39, sweep: 0.13, wave: -0.04, overhang: 0.06, w: 0.148, th: 0.0135, hi: false },
+    { startT: -0.26, sweep: 0.16, wave: 0.042, overhang: 0.052, w: 0.155, th: 0.014, hi: true },
+    { startT: -0.14, sweep: 0.1, wave: -0.038, overhang: 0.064, w: 0.142, th: 0.013, hi: false },
+    { startT: -0.03, sweep: -0.08, wave: 0.038, overhang: 0.046, w: 0.138, th: 0.0125, hi: true },
+    { startT: 0.07, sweep: 0.14, wave: -0.04, overhang: 0.062, w: 0.15, th: 0.0135, hi: false },
+    { startT: 0.19, sweep: 0.11, wave: 0.04, overhang: 0.052, w: 0.148, th: 0.0135, hi: true },
+    { startT: 0.31, sweep: 0.14, wave: -0.036, overhang: 0.042, w: 0.15, th: 0.013, hi: false },
+    { startT: 0.43, sweep: 0.1, wave: 0.032, overhang: 0.052, w: 0.142, th: 0.0125, hi: false },
+    { startT: 0.54, sweep: 0.12, wave: -0.028, overhang: 0.03, w: 0.136, th: 0.012, hi: true },
+  ];
+
+  for (const f of fringeSpecs) {
+    const tipTheta = f.startT + f.sweep;
     const hairline = getMaleHairlinePhi(tipTheta);
 
-    const p0 = hairBasePtAt(startTheta, hairline - 0.32, -0.003);
-    const p1 = hairBasePtAt(startTheta + sweep * 0.48, hairline - 0.15, 0.013 + rand() * 0.005);
-    const p2 = hairBasePtAt(tipTheta, hairline - 0.015 + (rand() - 0.5) * 0.02, -0.002);
+    const p0 = hairBasePtAt(f.startT, hairline - 0.34, -0.003);
+    const p1 = hairBasePtAt(
+      f.startT + f.sweep * 0.38 + f.wave,
+      hairline - 0.17,
+      0.011 + rand() * 0.003
+    );
+    const p2 = hairBasePtAt(
+      f.startT + f.sweep * 0.76 - f.wave * 0.55,
+      hairline - 0.02 + f.overhang * 0.44,
+      0.009 + rand() * 0.0025,
+      true
+    );
+    const p3 = hairBasePtAt(tipTheta, hairline + f.overhang, 0.002, true);
 
     addLock({
-      points: [p0, p1, p2],
-      width: 0.096 + rand() * 0.02,
-      thickness: 0.02 + rand() * 0.005,
-      segments: 7,
-      highlight: i % 3 === 0,
+      points: [p0, p1, p2, p3],
+      width: f.w,
+      thickness: f.th,
+      segments: 10,
+      highlight: f.hi,
+      tipPower: 1.45,
     });
   }
 
